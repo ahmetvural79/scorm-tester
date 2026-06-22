@@ -1,0 +1,17 @@
+# Statik site — derleme adımı yok. Tüm iş tarayıcıda yapılır.
+[build]
+  publish = "."
+  command = ""
+
+# Servis çalışanı her zaman tazece alınsın (eski sürüm takılmasın).
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+    Service-Worker-Allowed = "/"
+
+# scorm-again güncellemeleri anında yansısın.
+[[headers]]
+  for = "/scorm-again.min.js"
+  [headers.values]
+    Cache-Control = "no-cache"

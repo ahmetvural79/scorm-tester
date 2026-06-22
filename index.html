@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SCORM Tester — paketleri bir LMS gibi çalıştır & izle</title>
+<script src="scorm-again.min.js"></script>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#11161f; --panel2:#161c28; --border:#222b3a;
+    --text:#e6edf6; --dim:#8a99af; --muted:#5d6b80;
+    --accent:#3b82f6; --accent2:#2563eb;
+    --good:#34d399; --good-bg:#0f2e23; --warn:#f59e0b; --bad:#f87171; --bad-bg:#2e1414;
+    --get:#6b7a90;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    display:flex;flex-direction:column;overflow:hidden}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+  /* ---- üst bar ---- */
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--panel);
+    border-bottom:1px solid var(--border);flex:0 0 auto}
+  header .logo{font-weight:700;font-size:15px;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+  header .logo .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 3px rgba(0,0,0,.25)}
+  header .logo .dot.on{background:var(--good);box-shadow:0 0 10px var(--good)}
+  header .logo .dot.done{background:var(--accent)}
+  header .pkg{color:var(--dim);font-size:13px;max-width:36vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  header .badge{font-size:11.5px;font-weight:600;padding:3px 8px;border-radius:999px;border:1px solid var(--border);color:var(--dim)}
+  header .badge.ver{color:#cfe0ff;border-color:#2b3c5c;background:#11203a}
+  header .spacer{flex:1}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--border);
+    background:var(--panel2);color:var(--text);padding:7px 12px;transition:.12s}
+  button:hover{border-color:#33425a;background:#1b2433}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:var(--accent2);color:#fff}
+  button.primary:hover{background:var(--accent2)}
+  button.ghost{background:transparent}
+  .seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+  .seg button{border:0;border-radius:0;background:var(--panel2);color:var(--dim);padding:6px 11px}
+  .seg button.on{background:var(--accent);color:#fff}
+
+  /* ---- gövde ---- */
+  main{flex:1;display:flex;min-height:0}
+  .stage{flex:1;position:relative;background:#000;min-width:0;display:flex}
+  #frame{flex:1;border:0;background:#000;width:100%;height:100%}
+
+  /* boş durum / sürükle-bırak */
+  #drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;text-align:center;padding:24px;background:radial-gradient(120% 120% at 50% 0%,#0e1422 0%,#0b0e14 70%);color:var(--dim)}
+  #drop.hide{display:none}
+  #drop.over{background:#0e1c30;outline:2px dashed var(--accent);outline-offset:-14px}
+  #drop h1{margin:0;color:var(--text);font-size:20px;font-weight:650}
+  #drop p{margin:0;max-width:440px}
+  #drop .hint{font-size:12.5px;color:var(--muted)}
+  #drop .big{font-size:42px;opacity:.5;margin-bottom:-4px}
+  #busy{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;
+    background:rgba(5,8,12,.82);backdrop-filter:blur(3px);color:var(--text);z-index:5}
+  #busy.show{display:flex}
+  #busy .bar{width:240px;height:6px;border-radius:6px;background:#1c2636;overflow:hidden}
+  #busy .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+
+  /* ---- denetçi paneli ---- */
+  aside{width:380px;flex:0 0 auto;background:var(--panel);border-left:1px solid var(--border);
+    display:flex;flex-direction:column;min-height:0}
+  .card{border-bottom:1px solid var(--border);padding:12px 14px}
+  .card h3{margin:0 0 9px;font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--muted);font-weight:700}
+
+  /* tamamlanma göstergesi */
+  .completion{display:flex;gap:10px}
+  .pill{flex:1;border:1px solid var(--border);border-radius:10px;padding:10px;background:var(--panel2);text-align:center}
+  .pill .lbl{font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+  .pill .val{font-size:15px;font-weight:700;color:var(--dim)}
+  .pill.good{border-color:#1e5b43;background:var(--good-bg)} .pill.good .val{color:var(--good)}
+  .pill.bad{border-color:#5b1e1e;background:var(--bad-bg)} .pill.bad .val{color:var(--bad)}
+  .pill.warn .val{color:var(--warn)}
+
+  /* veri modeli tablosu */
+  table.model{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.model td{padding:4px 2px;vertical-align:top;border-bottom:1px solid #161d29}
+  table.model td.k{color:var(--dim);white-space:nowrap;width:42%;padding-right:8px}
+  table.model td.v{color:var(--text);word-break:break-word}
+  table.model td.v .mono{font-size:12px}
+  table.model tr.flash td{animation:flash 1s ease-out}
+  @keyframes flash{from{background:#1d3a5f}to{background:transparent}}
+  .empty{color:var(--muted);font-style:italic}
+
+  /* günlük */
+  aside .logcard{flex:1;display:flex;flex-direction:column;min-height:0;padding-bottom:0}
+  .logtools{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+  .logtools .spacer{flex:1}
+  .logtools label{font-size:11.5px;color:var(--dim);display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none}
+  #log{flex:1;overflow:auto;margin:0 -14px;padding:0 14px 12px;
+    font:11.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+  #log div{white-space:pre-wrap;word-break:break-word;padding:1.5px 0;border-bottom:1px solid #141a25}
+  #log .t{color:var(--muted)}
+  #log .ev{color:#93c5fd} #log .set{color:var(--good)} #log .get{color:var(--get)}
+  #log .fin{color:var(--warn)} #log .err{color:var(--bad)}
+  #log.nogets .get{display:none}
+
+  .row{display:flex;gap:8px;align-items:center}
+  .small{font-size:11.5px;color:var(--muted)}
+  .kv{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:2px 0}
+  .kv .k{color:var(--dim)} .kv .v{color:var(--text);text-align:right}
+  input[type=file]{display:none}
+
+  @media (max-width:880px){ aside{width:320px} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><span class="dot" id="conn"></span> SCORM Tester</div>
+  <span class="pkg" id="pkgname">— paket yüklenmedi —</span>
+  <span class="badge ver" id="verbadge" hidden></span>
+  <span class="badge" id="launchbadge" hidden></span>
+  <div class="spacer"></div>
+  <label class="small" style="display:flex;gap:5px;align-items:center;cursor:pointer" title="Yeniden açıldığında kaldığı yerden devam etsin (LMS bookmark/suspend_data)">
+    <input type="checkbox" id="resume" checked> kaldığı yerden devam
+  </label>
+  <button id="reloadBtn" class="ghost" disabled title="Kursu sıfırdan yeniden yükle (ilerlemeyi korur)">↻ Yenile</button>
+  <button id="resetBtn" class="ghost" disabled title="Kaydedilmiş ilerlemeyi sil, sıfırdan başlat">⟲ İlerlemeyi sıfırla</button>
+  <button id="openBtn" class="primary">SCORM .zip seç</button>
+  <input type="file" id="file" accept=".zip,application/zip">
+</header>
+
+<main>
+  <div class="stage">
+    <iframe id="frame" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
+
+    <div id="drop" class="hide">
+      <div class="big">⤓</div>
+      <h1>SCORM paketini buraya bırak</h1>
+      <p>Articulate Storyline / herhangi bir <strong>SCORM 1.2 veya 2004</strong> paketini (<code>.zip</code>)
+         yükle. Paket tarayıcıda, gerçek bir LMS'teymiş gibi çalışır; tamamlanma tetikleyicilerini,
+         sayfa kilitlerini ve tüm SCORM çağrılarını sağdaki panelden izlersin.</p>
+      <p class="hint">Her şey tarayıcında, yerelde olur — hiçbir dosya sunucuya yüklenmez.</p>
+      <button class="primary" id="openBtn2">.zip seç</button>
+    </div>
+
+    <div id="busy">
+      <div id="busytext">Paket açılıyor…</div>
+      <div class="bar"><i id="busybar"></i></div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="card">
+      <h3>Tamamlanma</h3>
+      <div class="completion">
+        <div class="pill" id="pStatus"><div class="lbl" id="pStatusLbl">Durum</div><div class="val" id="vStatus">—</div></div>
+        <div class="pill" id="pSuccess"><div class="lbl">Başarı</div><div class="val" id="vSuccess">—</div></div>
+        <div class="pill" id="pScore"><div class="lbl">Puan</div><div class="val" id="vScore">—</div></div>
+      </div>
+      <div class="kv" style="margin-top:9px"><span class="k">Oturum süresi (canlı)</span><span class="v mono" id="vLive">00:00:00</span></div>
+    </div>
+
+    <div class="card">
+      <h3>Veri modeli (cmi)</h3>
+      <table class="model"><tbody id="model">
+        <tr><td class="v empty" colspan="2">Paket yüklenince doldurulur.</td></tr>
+      </tbody></table>
+    </div>
+
+    <div class="card logcard">
+      <h3>SCORM çağrı günlüğü</h3>
+      <div class="logtools">
+        <label><input type="checkbox" id="showGets"> GetValue'ları göster</label>
+        <div class="spacer"></div>
+        <button class="ghost" id="copyLog" title="Günlüğü kopyala" style="padding:4px 8px">⧉</button>
+        <button class="ghost" id="clearLog" title="Günlüğü temizle" style="padding:4px 8px">temizle</button>
+      </div>
+      <div id="log" class="nogets"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+/* =========================================================================
+ * SCORM Tester — tarayıcıda SCORM paketini bir LMS gibi çalıştırıp izleyen araç.
+ * ZIP okuma yerel DecompressionStream ile; LMS çalışma-zamanı scorm-again ile;
+ * dosyalar Cache Storage + servis çalışanı (sw.js) üzerinden servis edilir.
+ * ========================================================================= */
+const $ = id => document.getElementById(id);
+
+/* ---------------- ZIP okuma (central-directory tabanlı, sıfır bağımlılık) -------------- */
+function readZip(buf){
+  const dv = new DataView(buf), bytes = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= 0; i--){ if (dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; } }
+  if (eocd < 0) throw new Error('Geçerli bir ZIP değil (EOCD bulunamadı).');
+  if (dv.getUint16(eocd + 4, true) !== 0 || dv.getUint32(eocd + 16, true) === 0xFFFFFFFF)
+    throw new Error('Çok parçalı veya ZIP64 arşivler desteklenmiyor.');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const entries = [];
+  for (let i = 0; i < count; i++){
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ZIP central directory bozuk.');
+    const method = dv.getUint16(p + 10, true);
+    const compSize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const commentLen = dv.getUint16(p + 32, true);
+    const localOffset = dv.getUint32(p + 42, true);
+    const name = new TextDecoder('utf-8').decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    entries.push({ name, method, compSize, localOffset });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return { dv, bytes, entries };
+}
+async function inflateRaw(u8){
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function extractAll(z, onProgress){
+  const files = new Map(); // yol -> Uint8Array
+  let done = 0; const total = z.entries.length;
+  for (const e of z.entries){
+    if (e.name.endsWith('/')){ done++; continue; } // klasör girdisi
+    const off = e.localOffset;
+    if (z.dv.getUint32(off, true) !== 0x04034b50) throw new Error('ZIP local header bozuk: ' + e.name);
+    const nameLen = z.dv.getUint16(off + 26, true);
+    const extraLen = z.dv.getUint16(off + 28, true);
+    const start = off + 30 + nameLen + extraLen;
+    const comp = z.bytes.subarray(start, start + e.compSize);
+    let data;
+    if (e.method === 0) data = comp.slice();
+    else if (e.method === 8) data = await inflateRaw(comp);
+    else throw new Error('Desteklenmeyen sıkıştırma yöntemi (' + e.method + '): ' + e.name);
+    files.set(e.name, data);
+    if (onProgress && (++done % 20 === 0 || done === total)){ onProgress(done, total); await new Promise(r => setTimeout(r)); }
+  }
+  return files;
+}
+
+/* ---------------- MIME ---------------- */
+function mimeFor(p){
+  const ext = (p.includes('.') ? p.split('.').pop() : '').toLowerCase();
+  return ({
+    js:'text/javascript', mjs:'text/javascript', html:'text/html', htm:'text/html', css:'text/css',
+    json:'application/json', xml:'application/xml', svg:'image/svg+xml', txt:'text/plain', vtt:'text/vtt',
+    png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', gif:'image/gif', webp:'image/webp', ico:'image/x-icon',
+    mp3:'audio/mpeg', m4a:'audio/mp4', wav:'audio/wav', ogg:'audio/ogg',
+    mp4:'video/mp4', webm:'video/webm', ts:'video/mp2t', m3u8:'application/vnd.apple.mpegurl',
+    woff:'font/woff', woff2:'font/woff2', ttf:'font/ttf', swf:'application/x-shockwave-flash',
+  })[ext] || 'application/octet-stream';
+}
+
+/* ---------------- imsmanifest.xml ayrıştırma ---------------- */
+function parseManifest(files){
+  const out = { version: '1.2', launch: null, title: null, id: null };
+  // manifest paket kökünde olmalı; köke en yakın imsmanifest.xml'i bul
+  let key = null;
+  for (const k of files.keys()){
+    if (/(^|\/)imsmanifest\.xml$/i.test(k)){ if (!key || k.length < key.length) key = k; }
+  }
+  if (!key) return out; // manifest yok → varsayılanlarla devam
+  const root = key.includes('/') ? key.slice(0, key.lastIndexOf('/') + 1) : '';
+  let xml;
+  try { xml = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(files.get(key)), 'application/xml'); }
+  catch { return out; }
+
+  // sürüm: <schemaversion> veya adlcp namespace
+  const sv = xml.querySelector('schemaversion');
+  const svText = (sv && sv.textContent || '').toLowerCase();
+  const xmlStr = (files.get(key) && new TextDecoder('utf-8').decode(files.get(key)) || '').toLowerCase();
+  if (/2004|cam 1\.3|adlcp_v1p3|adlcp_rootv1p3/.test(svText + ' ' + xmlStr)) out.version = '2004';
+  else out.version = '1.2';
+
+  out.id = xml.documentElement && xml.documentElement.getAttribute('identifier');
+  const titleEl = xml.querySelector('organizations > organization > title, organization > title, title');
+  if (titleEl) out.title = titleEl.textContent.trim();
+
+  // başlatma dosyası: default organization → ilk item identifierref → resource href
+  const resources = [...xml.querySelectorAll('resources > resource')];
+  const resById = id => resources.find(r => r.getAttribute('identifier') === id);
+  let href = null;
+  const orgs = xml.querySelector('organizations');
+  const defId = orgs && orgs.getAttribute('default');
+  let org = defId ? xml.querySelector(`organizations > organization[identifier="${cssEsc(defId)}"]`) : null;
+  if (!org) org = xml.querySelector('organizations > organization');
+  if (org){
+    const item = [...org.querySelectorAll('item')].find(it => it.getAttribute('identifierref'));
+    if (item){ const r = resById(item.getAttribute('identifierref')); if (r) href = r.getAttribute('href'); }
+  }
+  // yedek: scormtype="sco" olan ilk kaynak; sonra ilk href'li kaynak
+  if (!href){
+    const sco = resources.find(r => /sco/i.test(r.getAttribute('adlcp:scormtype') || r.getAttribute('adlcp:scormType') || r.getAttributeNS('*','scormType') || ''));
+    href = (sco && sco.getAttribute('href')) || (resources.find(r => r.getAttribute('href')) || {}).getAttribute?.('href') || null;
+  }
+  if (href) out.launch = root + decodeURIComponent(href.split('#')[0].split('?')[0]) + (href.includes('?') ? '?' + href.split('?')[1] : '');
+  return out;
+}
+function cssEsc(s){ return s.replace(/["\\]/g, '\\$&'); }
+
+/* ---------------- önbelleğe yaz ---------------- */
+async function populateCache(files, onProgress){
+  const base = new URL('./__scormview__/', location.href).href;
+  const cache = await caches.open('scorm-tester-view');
+  for (const k of await cache.keys()) await cache.delete(k);
+  let done = 0; const total = files.size;
+  for (const [path, bytes] of files){
+    await cache.put(new Request(base + path),
+      new Response(bytes, { headers: { 'Content-Type': mimeFor(path), 'Cache-Control': 'no-store' } }));
+    if (onProgress && (++done % 15 === 0 || done === total)) onProgress(done, total);
+  }
+  return base;
+}
+
+/* ============================ SCORM çalışma-zamanı (scorm-again) ============================ */
+const APP = { api: null, version: '1.2', base: null, pkgKey: null, liveTimer: null, prevModel: {} };
+
+function logLine(cls, msg){
+  const wrap = document.createElement('div'); wrap.className = cls;
+  const t = document.createElement('span'); t.className = 't';
+  t.textContent = new Date().toLocaleTimeString() + '  ';
+  wrap.appendChild(t); wrap.appendChild(document.createTextNode(msg));
+  const box = $('log'); const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  box.appendChild(wrap);
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+function trunc(v, n){ v = String(v); return v.length > n ? v.slice(0, n) + '… (' + v.length + ' karakter)' : v; }
+
+function setConn(state){ // '', 'on', 'done'
+  const d = $('conn'); d.classList.remove('on','done'); if (state) d.classList.add(state);
+}
+function fmtTime(sec){
+  sec = Math.max(0, Math.floor(sec));
+  const h = String(Math.floor(sec/3600)).padStart(2,'0');
+  const m = String(Math.floor(sec%3600/60)).padStart(2,'0');
+  const s = String(sec%60).padStart(2,'0');
+  return `${h}:${m}:${s}`;
+}
+function startLiveTimer(){
+  const t0 = Date.now();
+  clearInterval(APP.liveTimer);
+  APP.liveTimer = setInterval(() => { $('vLive').textContent = fmtTime((Date.now()-t0)/1000); }, 1000);
+}
+function stopLiveTimer(){ clearInterval(APP.liveTimer); APP.liveTimer = null; }
+
+/* paket başına kalıcı ilerleme (localStorage) — bookmark / suspend_data / durum */
+function stateKey(){ return 'scormtester:state:' + (APP.pkgKey || 'pkg'); }
+function loadSavedState(){
+  if (!$('resume').checked) return null;
+  try { return JSON.parse(localStorage.getItem(stateKey()) || 'null'); } catch { return null; }
+}
+function saveState(){
+  if (!APP.api || !$('resume').checked) return;
+  try {
+    const m = readModel();
+    localStorage.setItem(stateKey(), JSON.stringify({ v: APP.version, m }));
+  } catch (e){ /* sessiz */ }
+}
+function clearSavedState(){ try { localStorage.removeItem(stateKey()); } catch {} }
+
+/* api.cmi'den olay tetiklemeden anlık değerleri oku (sürümden bağımsız tek model) */
+function readModel(){
+  const api = APP.api; if (!api) return {};
+  const g = fn => { try { return fn(); } catch { return ''; } };
+  const c = g(() => api.cmi) || {};
+  if (APP.version === '2004'){
+    return {
+      status:   g(() => c.completion_status),
+      success:  g(() => c.success_status),
+      scoreRaw: g(() => c.score && c.score.raw),
+      scoreMax: g(() => c.score && c.score.max),
+      scaled:   g(() => c.score && c.score.scaled),
+      progress: g(() => c.progress_measure),
+      location: g(() => c.location),
+      entry:    g(() => c.entry),
+      session:  g(() => c.session_time),
+      total:    g(() => c.total_time),
+      suspend:  g(() => c.suspend_data),
+      learnerId:g(() => c.learner_id),
+      learnerNm:g(() => c.learner_name),
+    };
+  }
+  const core = g(() => c.core) || {};
+  return {
+    status:   g(() => core.lesson_status),
+    success:  '',
+    scoreRaw: g(() => core.score && core.score.raw),
+    scoreMax: g(() => core.score && core.score.max),
+    scaled:   '',
+    progress: '',
+    location: g(() => core.lesson_location),
+    entry:    g(() => core.entry),
+    session:  g(() => core.session_time),
+    total:    g(() => core.total_time),
+    suspend:  g(() => c.suspend_data),
+    learnerId:g(() => core.student_id),
+    learnerNm:g(() => core.student_name),
+  };
+}
+
+/* tamamlanma & veri modeli panellerini güncelle */
+function refreshPanel(){
+  const m = readModel();
+  // --- tamamlanma rozetleri ---
+  const stat = (m.status || '').toLowerCase();
+  const succ = (m.success || '').toLowerCase();
+  const pStat = $('pStatus'), pSucc = $('pSuccess');
+  pStat.className = 'pill'; pSucc.className = 'pill';
+  $('pStatusLbl').textContent = APP.version === '2004' ? 'Tamamlanma' : 'Durum';
+  $('vStatus').textContent = m.status || '—';
+  if (['completed','passed'].includes(stat)) pStat.classList.add('good');
+  else if (stat === 'failed') pStat.classList.add('bad');
+  else if (['incomplete','browsed'].includes(stat)) pStat.classList.add('warn');
+
+  if (APP.version === '2004'){
+    $('vSuccess').textContent = m.success || '—';
+    if (succ === 'passed') pSucc.classList.add('good');
+    else if (succ === 'failed') pSucc.classList.add('bad');
+    pSucc.style.display = '';
+  } else {
+    // 1.2 başarıyı lesson_status içinde taşır → ayrı başarı rozetini gizle, puanı genişlet
+    pSucc.style.display = 'none';
+  }
+  const score = (m.scoreRaw !== '' && m.scoreRaw != null)
+    ? (m.scoreRaw + (m.scoreMax ? '/' + m.scoreMax : '')) : (m.scaled !== '' && m.scaled != null ? Math.round(m.scaled*100)+'%' : '—');
+  $('vScore').textContent = score;
+
+  // --- veri modeli tablosu ---
+  const rows = [];
+  const add = (k, v, mono) => rows.push([k, v, mono]);
+  add(APP.version === '2004' ? 'cmi.completion_status' : 'cmi.core.lesson_status', m.status || '—');
+  if (APP.version === '2004'){
+    add('cmi.success_status', m.success || '—');
+    add('cmi.progress_measure', m.progress !== '' && m.progress != null ? m.progress : '—');
+    add('cmi.score.scaled', m.scaled !== '' && m.scaled != null ? m.scaled : '—');
+  }
+  add('score.raw', (m.scoreRaw !== '' && m.scoreRaw != null) ? m.scoreRaw : '—');
+  add(APP.version === '2004' ? 'cmi.location (bookmark)' : 'cmi.core.lesson_location', m.location || '—', true);
+  add(APP.version === '2004' ? 'cmi.entry' : 'cmi.core.entry', m.entry || '—');
+  add('session_time', m.session || '—', true);
+  add('total_time', m.total || '—', true);
+  add('suspend_data', m.suspend ? trunc(m.suspend, 60) : '—', true);
+  add(APP.version === '2004' ? 'learner_name' : 'student_name', m.learnerNm || '—');
+
+  const tbody = $('model'); tbody.innerHTML = '';
+  for (const [k, v, mono] of rows){
+    const tr = document.createElement('tr');
+    if (APP.prevModel[k] !== undefined && APP.prevModel[k] !== v) tr.className = 'flash';
+    APP.prevModel[k] = v;
+    const tdk = document.createElement('td'); tdk.className = 'k'; tdk.textContent = k;
+    const tdv = document.createElement('td'); tdv.className = 'v';
+    const span = document.createElement('span'); if (mono) span.className = 'mono'; span.textContent = v;
+    tdv.appendChild(span);
+    tr.appendChild(tdk); tr.appendChild(tdv); tbody.appendChild(tr);
+  }
+}
+
+/* sürüme uygun API'yi kur, içeriğe sun, olayları günlüğe bağla */
+function setupApi(){
+  if (typeof window.Scorm12API === 'undefined'){
+    logLine('err', 'scorm-again yüklenemedi — scorm-again.min.js bulunamadı.'); return false;
+  }
+  const opts = { autocommit: false, logLevel: 4, mastery_override: false };
+  const saved = loadSavedState();
+
+  if (APP.version === '2004'){
+    const api = new window.Scorm2004API(opts);
+    preload2004(api, saved);
+    api.on('Initialize', () => { onInit('Initialize()'); });
+    api.on('GetValue.*', (el) => { logLine('get', 'GetValue  ' + el); });
+    api.on('SetValue.*', (el, val) => { logLine('set', 'SetValue  ' + el + ' = "' + trunc(val, 120) + '"'); afterSet(); });
+    api.on('Commit', () => { logLine('ev', 'Commit() → kaydedildi'); saveState(); refreshPanel(); });
+    api.on('Terminate', () => onTerminate());
+    window.API_1484_11 = api; APP.api = api;
+  } else {
+    const api = new window.Scorm12API(opts);
+    preload12(api, saved);
+    api.on('LMSInitialize', () => { onInit('LMSInitialize()'); });
+    api.on('LMSGetValue.*', (el) => { logLine('get', 'GetValue  ' + el); });
+    api.on('LMSSetValue.*', (el, val) => { logLine('set', 'SetValue  ' + el + ' = "' + trunc(val, 120) + '"'); afterSet(); });
+    api.on('LMSCommit', () => { logLine('ev', 'LMSCommit() → kaydedildi'); saveState(); refreshPanel(); });
+    api.on('LMSFinish', () => onTerminate());
+    window.API = api; APP.api = api;
+  }
+  return true;
+}
+function onInit(label){
+  logLine('ev', label + '  → oturum başladı');
+  setConn('on'); startLiveTimer(); refreshPanel();
+}
+function afterSet(){ refreshPanel(); maybeAnnounceCompletion(); }
+function onTerminate(){
+  const m = readModel();
+  logLine('fin', (APP.version==='2004'?'Terminate()':'LMSFinish()') + '  → oturum bitti');
+  logLine('fin', (APP.version==='2004'?'completion_status':'lesson_status') + ' = ' + (m.status||'—') +
+    (APP.version==='2004' ? ('  /  success_status = ' + (m.success||'—')) : ''));
+  setConn('done'); stopLiveTimer(); saveState(); refreshPanel();
+}
+let announced = null;
+function maybeAnnounceCompletion(){
+  const m = readModel();
+  const key = (m.status||'') + '|' + (m.success||'');
+  if (key === announced) return;
+  const stat = (m.status||'').toLowerCase(), succ = (m.success||'').toLowerCase();
+  if (['completed','passed'].includes(stat) || succ === 'passed'){
+    logLine('ev', '✓ TAMAMLANMA TETİKLENDİ — ' + (APP.version==='2004'
+      ? ('completion=' + m.status + ', success=' + (m.success||'—')) : ('lesson_status=' + m.status)));
+    setConn('done');
+  } else if (stat === 'failed' || succ === 'failed'){
+    logLine('err', '✗ BAŞARISIZ olarak işaretlendi — ' + (m.status||m.success));
+  }
+  announced = key;
+}
+
+/* LMS'in sağlayacağı başlangıç değerleri + (varsa) kaldığı yerden devam */
+function preload12(api, saved){
+  const set = (path, val) => { try { api.loadFromFlattenedJSON({ [path]: val }); } catch (e){} };
+  // sahte ama gerçekçi öğrenci kimliği
+  setCmi(api, 'cmi.core.student_id', 'test-001');
+  setCmi(api, 'cmi.core.student_name', 'Test, Kullanıcı');
+  if (saved && saved.m){
+    const m = saved.m;
+    setCmi(api, 'cmi.core.entry', 'resume');
+    if (m.location) setCmi(api, 'cmi.core.lesson_location', m.location);
+    if (m.suspend)  setCmi(api, 'cmi.suspend_data', m.suspend);
+    if (m.status)   setCmi(api, 'cmi.core.lesson_status', m.status);
+    if (m.scoreRaw !== '' && m.scoreRaw != null) setCmi(api, 'cmi.core.score.raw', m.scoreRaw);
+    if (m.total)    setCmi(api, 'cmi.core.total_time', m.total);
+    logLine('ev', '↩ Kayıtlı ilerleme yüklendi (entry=resume).');
+  } else {
+    setCmi(api, 'cmi.core.entry', 'ab-initio');
+  }
+}
+function preload2004(api, saved){
+  setCmi(api, 'cmi.learner_id', 'test-001');
+  setCmi(api, 'cmi.learner_name', 'Test, Kullanıcı');
+  if (saved && saved.m){
+    const m = saved.m;
+    setCmi(api, 'cmi.entry', 'resume');
+    if (m.location) setCmi(api, 'cmi.location', m.location);
+    if (m.suspend)  setCmi(api, 'cmi.suspend_data', m.suspend);
+    if (m.status)   setCmi(api, 'cmi.completion_status', m.status);
+    if (m.success)  setCmi(api, 'cmi.success_status', m.success);
+    if (m.scoreRaw !== '' && m.scoreRaw != null) setCmi(api, 'cmi.score.raw', m.scoreRaw);
+    if (m.total)    setCmi(api, 'cmi.total_time', m.total);
+    logLine('ev', '↩ Kayıtlı ilerleme yüklendi (entry=resume).');
+  } else {
+    setCmi(api, 'cmi.entry', 'ab-initio');
+  }
+}
+/* init öncesi LMS olarak değer yükle; sürümler arası uyumsuzluğa karşı try/catch */
+function setCmi(api, path, val){
+  try { api.loadFromFlattenedJSON({ [path]: val }); }
+  catch (e){
+    try { api.loadFromJSON(nest(path.replace(/^cmi\.?/, ''), val)); } catch (e2){}
+  }
+}
+function nest(path, val){ const o = {}; let c = o; const ks = path.split('.'); ks.forEach((k,i) => { if (i===ks.length-1) c[k]=val; else c=c[k]={}; }); return o; }
+
+/* ============================ paket yükleme akışı ============================ */
+async function openFile(fileBlob){
+  if (!('serviceWorker' in navigator) || !window.isSecureContext){
+    alert('Bu araç bir yerel sunucudan (http://localhost) veya https üzerinden açılmalı.\n' +
+          'file:// üzerinde servis çalışanları çalışmaz ve bu paketler zaten file:// üzerinden oynamaz.\n\n' +
+          'Bu klasörde şunu çalıştır:\n    python3 -m http.server 8000\nsonra şunu aç:\n    http://localhost:8000/');
+    return;
+  }
+  resetSession();
+  $('drop').classList.add('hide');
+  $('busy').classList.add('show');
+  const setBusy = (txt, pct) => { $('busytext').textContent = txt; if (pct != null) $('busybar').style.width = Math.round(pct*100) + '%'; };
+  try {
+    setBusy('Servis çalışanı hazırlanıyor…', 0);
+    await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;
+
+    setBusy('ZIP okunuyor…', .03);
+    const buf = await fileBlob.arrayBuffer();
+    const z = readZip(buf);
+    const files = await extractAll(z, (d,t) => setBusy(`Paket açılıyor… ${d}/${t}`, .05 + .55*(d/t)));
+
+    const man = parseManifest(files);
+    APP.version = man.version;
+    APP.pkgKey = (fileBlob.name || man.id || 'pkg').replace(/[^\w.-]+/g,'_');
+    const launch = man.launch || ['index_lms.html','story.html','index.html'].find(f => files.has(f)) || 'index_lms.html';
+
+    setBusy('Dosyalar önbelleğe yazılıyor…', .62);
+    APP.base = await populateCache(files, (d,t) => setBusy(`Önbelleğe yazılıyor… ${d}/${t}`, .62 + .35*(d/t)));
+
+    if (!navigator.serviceWorker.controller)
+      await new Promise(res => { const to = setTimeout(res, 2500);
+        navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(to); res(); }, { once: true }); });
+
+    // üst bar bilgileri
+    $('pkgname').textContent = man.title ? `${man.title}` : (fileBlob.name || 'paket');
+    $('pkgname').title = fileBlob.name || '';
+    $('verbadge').textContent = 'SCORM ' + (APP.version === '2004' ? '2004' : '1.2'); $('verbadge').hidden = false;
+    $('launchbadge').textContent = launch.split('/').pop(); $('launchbadge').hidden = false;
+    $('reloadBtn').disabled = false; $('resetBtn').disabled = false;
+
+    APP.launch = launch;
+    setBusy('Başlatılıyor…', 1);
+    launchCourse();
+  } catch (err){
+    $('busy').classList.remove('show');
+    if (!APP.base) $('drop').classList.remove('hide');
+    logLine('err', 'Hata: ' + (err && err.message || err));
+    alert('Paket açılamadı:\n' + (err && err.message || err));
+    console.error(err);
+  }
+}
+
+function launchCourse(){
+  $('log').innerHTML = ''; APP.prevModel = {}; announced = null;
+  setupApi();
+  logLine('ev', `${APP.version === '2004' ? 'SCORM 2004' : 'SCORM 1.2'} — ${APP.launch} yükleniyor…`);
+  $('busy').classList.remove('show');
+  $('frame').src = APP.base + APP.launch + (APP.launch.includes('?') ? '&' : '?') + '_=' + Date.now();
+}
+
+function resetSession(){
+  stopLiveTimer(); setConn('');
+  if (window.API){ try { /* önceki oturumu bırak */ } catch {} }
+  window.API = undefined; window.API_1484_11 = undefined; APP.api = null;
+  $('vLive').textContent = '00:00:00';
+}
+
+/* ============================ olay bağlama / UI ============================ */
+$('openBtn').onclick = $('openBtn2').onclick = () => $('file').click();
+$('file').onchange = e => { const f = e.target.files[0]; if (f) openFile(f); e.target.value = ''; };
+
+$('reloadBtn').onclick = () => { if (!APP.base) return; $('frame').src = 'about:blank'; resetSession(); setTimeout(launchCourse, 60); };
+$('resetBtn').onclick = () => {
+  clearSavedState();
+  logLine('fin', 'Kaydedilmiş ilerleme silindi — sıfırdan başlatılıyor.');
+  $('frame').src = 'about:blank'; resetSession(); setTimeout(launchCourse, 60);
+};
+
+$('showGets').onchange = e => $('log').classList.toggle('nogets', !e.target.checked);
+$('clearLog').onclick = () => { $('log').innerHTML = ''; };
+$('copyLog').onclick = async () => {
+  const txt = [...$('log').children].map(d => d.textContent).join('\n');
+  try { await navigator.clipboard.writeText(txt); $('copyLog').textContent = '✓'; setTimeout(()=>$('copyLog').textContent='⧉',900); } catch {}
+};
+
+/* sürükle-bırak */
+const stage = document.querySelector('.stage');
+['dragenter','dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('hide'); $('drop').classList.add('over'); }));
+['dragleave','drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); if (ev==='dragleave' && APP.base) $('drop').classList.add('hide'); }));
+stage.addEventListener('drop', e => { const f = [...e.dataTransfer.files].find(f => /\.zip$/i.test(f.name)); if (f) openFile(f); });
+
+/* ortam uyarısı */
+window.addEventListener('load', () => {
+  if (typeof DecompressionStream === 'undefined'){
+    $('drop').classList.remove('hide');
+    document.querySelector('#drop p').innerHTML =
+      'Tarayıcın <code>DecompressionStream</code> desteklemiyor. Güncel Chrome/Edge ya da Safari 16.4+ gerekir.';
+    $('openBtn').disabled = $('openBtn2').disabled = true;
+  } else if (!window.isSecureContext){
+    $('drop').classList.remove('hide');
+    const p = document.querySelector('#drop .hint');
+    p.innerHTML = '⚠ Önizleme için araç <code>http://localhost</code> veya <code>https</code> üzerinden açılmalı (file:// çalışmaz).';
+  } else {
+    $('drop').classList.remove('hide');
+  }
+});
+</script>
+</body>
+</html>
